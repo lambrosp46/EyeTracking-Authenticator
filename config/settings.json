@@ -1,7 +1,7 @@
 {
   "pointSelector": {
     "showSelectedPoints": true,
-    "maxPoints": 3,
+    "maxPoints": 5,
     "dotColor": "#007AFF",
     "dotDiameterCm": 1.5,
     "minDistanceCm": 2.0,
@@ -79,8 +79,8 @@
     "holdStillMs": 1000,
     "smoothing": 0.35,
     "pollIntervalMs": 66,
-    "allowSkip": true,
-    "showDebug": true,
+    "allowSkip": false,
+    "showDebug": false,
     "logDiagnostics": true,
     "logIntervalMs": 1000,
     "poseLock": {
@@ -256,7 +256,7 @@
     "pollIntervalMs": 40,
     "showProgress": true,
     "showGazeCircle": false,
-    "showCapturedPoints": true,
+    "showCapturedPoints": false,
     "requireCalibration": true,
     "maxAttempts": 3,
     "attemptTimeoutMs": 60000,
