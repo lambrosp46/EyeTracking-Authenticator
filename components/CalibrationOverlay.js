@@ -30,6 +30,9 @@ import {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// No result screen: how long the "starting over" notice stays before the retry.
+const RETRY_NOTICE_MS = 3500;
+
 /**
  * Sequential-target calibration.
  *
@@ -128,6 +131,14 @@ export default function CalibrationOverlay({ visible, mode = 'calibrate', tracke
   const [run, setRun] = useState(0);
   const triesRef = useRef(0);
   const [howtoDone, setHowtoDone] = useState(!useHowto);
+  // Result screen at the end of a calibration (calibration.resultScreen.enabled).
+  // Off: a good calibration is saved and the overlay closes by itself; a
+  // rejected / failed one shows a short notice (retryNotice) and starts over
+  // from the positioning step. The accuracy check (validate) always shows it,
+  // because reporting the number is all it does.
+  const showResultScreen = mode === 'validate' || cfg.resultScreen?.enabled !== false;
+  const [retryNotice, setRetryNotice] = useState(null);
+  const autoFinishedRef = useRef(false);
   // Message shown when a target is redone (head turned / gaze not steady).
   const [retryMsg, setRetryMsg] = useState(null);
   // Filling target: 0..1 of the steady gaze needed, and why it is paused.
@@ -147,6 +158,7 @@ export default function CalibrationOverlay({ visible, mode = 'calibrate', tracke
   useEffect(() => {
     if (!visible) {
       triesRef.current = 0;
+      setRetryNotice(null);
       setHowtoDone(!useHowto);
       setPositioned(!usePositioning);
       setPhase(firstPhase); // no flash of the positioning guide / first target on reopen
@@ -558,6 +570,32 @@ export default function CalibrationOverlay({ visible, mode = 'calibrate', tracke
     onClose?.();
   };
 
+  // No result screen: act on the result straight away.
+  useEffect(() => {
+    if (phase !== 'result') {
+      autoFinishedRef.current = false;
+      return undefined;
+    }
+    if (showResultScreen || autoFinishedRef.current) return undefined;
+    autoFinishedRef.current = true;
+    const loo = result?.quality?.loo?.rmseCm;
+    const failed = failure != null || !result || (mode === 'calibrate' && loo != null && loo > cfg.maxAcceptableErrorCm);
+    if (failed) {
+      console.log(`[Calibration] no result screen - starting over (${failure ?? `error ${loo?.toFixed(2)}cm`})`);
+      setRetryNotice(
+        'Κράτα το κινητό σταθερό, κοίτα το κέντρο κάθε κουκκίδας ' +
+          'μέχρι να γεμίσει και μην κουνάς το κεφάλι. Βοηθάει και καλός φωτισμός στο πρόσωπο.'
+      );
+      // Long enough to read before the positioning step (which can pass in
+      // about a second when the user is still in place) takes over.
+      const t = setTimeout(retry, RETRY_NOTICE_MS);
+      return () => clearTimeout(t);
+    }
+    accept();
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, result, failure, showResultScreen]);
+
   const shownTarget = current ?? targets[0];
   const inSecondPose = index >= targets.length;
   const collecting = phase === 'collect';
@@ -579,7 +617,6 @@ export default function CalibrationOverlay({ visible, mode = 'calibrate', tracke
   // step failed. (The old check looked at the in-sample fit error, which is
   // always optimistic.) The accuracy check (validate) only reports.
   const rejected = mode === 'calibrate' && !failure && q?.loo != null && !good;
-  const looByKey = new Map((q?.loo?.perTarget ?? []).map((t) => [t.key, t]));
 
   return (
     <Modal visible={visible} animationType="fade" presentationStyle="fullScreen" onRequestClose={onClose}>
@@ -679,14 +716,21 @@ export default function CalibrationOverlay({ visible, mode = 'calibrate', tracke
             </>
           )}
 
-          {phase === 'computing' && (
+          {phase === 'result' && !showResultScreen && retryNotice && (
+            <View style={styles.retryNotice}>
+              <Text style={styles.resultTitle}>Η βαθμονόμηση θα γίνει ξανά</Text>
+              <Text style={styles.retryNoticeBody}>{retryNotice}</Text>
+            </View>
+          )}
+
+          {(phase === 'computing' || (phase === 'result' && !showResultScreen && !retryNotice)) && (
             <View style={styles.centre}>
               <ActivityIndicator color="#FFF" />
               <Text style={styles.hudBody}>Fitting the mapping…</Text>
             </View>
           )}
 
-          {phase === 'result' && (
+          {phase === 'result' && showResultScreen && (
             <SafeAreaView style={styles.resultWrap}>
               {failure ? (
                 <>
@@ -707,28 +751,13 @@ export default function CalibrationOverlay({ visible, mode = 'calibrate', tracke
                     <Stat label="model" value={modelLabel(result.calibration)} />
                   </View>
 
-                  <View style={styles.perTarget}>
-                    {q.perTarget.map((t, i) => {
-                      const l = looByKey.get(t.key);
-                      const shown = l ?? t;
-                      return (
-                        <View key={i} style={styles.perTargetRow}>
-                          <Text style={styles.perTargetKey}>Σημείο {i + 1}</Text>
-                          <Text style={styles.perTargetValue}>
-                            {offsetArrow(shown.dxCm, shown.dyCm)} {shown.errCm.toFixed(2)} cm
-                          </Text>
-                        </View>
-                      );
-                    })}
-                  </View>
-
                   <Text style={styles.hint}>
                     {good
                       ? `Εντός του στόχου ${cfg.maxAcceptableErrorCm} cm.`
                       : rejected
                         ? `Το σφάλμα είναι πάνω από ${cfg.maxAcceptableErrorCm} cm, οπότε η βαθμονόμηση πρέπει να γίνει ξανά. ` +
                           'Κράτα το κινητό σταθερό, κοίτα το κέντρο κάθε κουκκίδας μέχρι να εξαφανιστεί, και μην κουνάς το κεφάλι. Βοηθάει και καλός φωτισμός στο πρόσωπο.'
-                        : `Πάνω από τον στόχο ${cfg.maxAcceptableErrorCm} cm. Δοκίμασε ξανά μένοντας πιο ακίνητος. Τα βελάκια δείχνουν προς τα πού πέφτει κάθε σημείο: αν δείχνουν όλα προς την ίδια μεριά, κουνήθηκες ή άλλαξες στάση.`}
+                        : `Πάνω από τον στόχο ${cfg.maxAcceptableErrorCm} cm. Δοκίμασε ξανά μένοντας πιο ακίνητος και χωρίς να αλλάξεις στάση.`}
                   </Text>
                 </>
               )}
@@ -831,14 +860,6 @@ function dumpCalibrationData(mode, window, targets, samples, positioning) {
   console.log(`[CalibrationData] ${samples.length} samples written to the session log file`);
 }
 
-/** Arrow for the direction a point lands relative to its target (screen: +x right, +y down). */
-function offsetArrow(dx, dy) {
-  if (dx == null || dy == null || Math.hypot(dx, dy) < 0.2) return '·';
-  const angle = Math.atan2(dy, dx) * (180 / Math.PI); // 0 = right, 90 = down
-  const arrows = ['→', '↘', '↓', '↙', '←', '↖', '↑', '↗'];
-  return arrows[Math.round(((angle + 360) % 360) / 45) % 8];
-}
-
 function countPerTarget(samples) {
   const counts = {};
   for (const s of samples) counts[s.targetIndex] = (counts[s.targetIndex] ?? 0) + 1;
@@ -861,6 +882,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   centre: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', gap: 12 },
+  retryNotice: {
+    ...StyleSheet.absoluteFillObject,
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 32,
+  },
+  retryNoticeBody: { color: 'rgba(255,255,255,0.65)', fontSize: 15, lineHeight: 22, textAlign: 'center', marginTop: 12 },
   hudTitle: { color: '#FFF', fontSize: 15, fontWeight: '600', letterSpacing: 0.4 },
   hudBody: { color: 'rgba(255,255,255,0.65)', fontSize: 14, textAlign: 'center', marginTop: 6, lineHeight: 20 },
   hudWarn: { color: '#FFD60A', fontSize: 17, fontWeight: '700' },
@@ -881,10 +910,6 @@ const styles = StyleSheet.create({
   stat: { alignItems: 'center' },
   statValue: { color: '#FFF', fontSize: 16, fontWeight: '600' },
   statLabel: { color: 'rgba(255,255,255,0.45)', fontSize: 11, marginTop: 2 },
-  perTarget: { marginTop: 24, gap: 6 },
-  perTargetRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  perTargetKey: { color: 'rgba(255,255,255,0.55)', fontSize: 13 },
-  perTargetValue: { color: '#FFF', fontSize: 13, fontVariant: ['tabular-nums'] },
   hint: { color: 'rgba(255,255,255,0.5)', fontSize: 13, lineHeight: 19, marginTop: 24, textAlign: 'center' },
   actions: { flexDirection: 'row', gap: 12, marginTop: 32 },
   button: { flex: 1, backgroundColor: '#0A84FF', paddingVertical: 14, borderRadius: 12, alignItems: 'center' },
