@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as Haptics from 'expo-haptics';
 
 import settings from '../config/settings.json';
 import { cmToPoints, pointsToCm } from '../utils/gazeMapping';
@@ -555,6 +556,15 @@ export default function GazePointConfirm({
       lastCaptureRef.current = point;
       setArmed(false);
       setDwellProgress(0);
+
+      // Tells the user "this point was taken, move to the next one" without
+      // showing where. Felt only by whoever holds the phone, so it gives an
+      // onlooker nothing. The SAME pulse for every capture, the last one
+      // included: a different one for a point that matched would turn the
+      // 5-point secret into five 1-point guesses (no success/error types here).
+      if (cfg.captureHaptic) {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      }
 
       if (next.length >= expectedCount) {
         const normalized = next.map((p) => ({

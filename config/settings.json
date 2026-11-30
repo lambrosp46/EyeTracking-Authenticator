@@ -171,7 +171,7 @@
     }
   },
   "gazeCircle": {
-    "enabled": true,
+    "enabled": false,
     "color": "rgba(10,132,255,0.30)",
     "borderColor": "#0A84FF",
     "borderWidth": 2,
@@ -243,7 +243,8 @@
     "allowRevealPoints": true,
     "pollIntervalMs": 40,
     "showProgress": true,
-    "showGazeCircle": true,
+    "captureHaptic": true,
+    "showGazeCircle": false,
     "showCapturedPoints": true,
     "requireCalibration": true,
     "maxAttempts": 3,
